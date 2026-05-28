@@ -3,6 +3,7 @@
 
 #include "ShooterCharacter.h"
 #include "ShooterWeapon.h"
+#include "Component/DZMeshMontageComponent.h"
 #include "EnhancedInputComponent.h"
 #include "Components/InputComponent.h"
 #include "Components/PawnNoiseEmitterComponent.h"
@@ -12,11 +13,14 @@
 #include "Camera/CameraComponent.h"
 #include "TimerManager.h"
 #include "ShooterGameMode.h"
+#include "Player/DZPlayerState.h"
+#include "AbilitySystemComponent.h"
 
 AShooterCharacter::AShooterCharacter()
 {
 	// create the noise emitter component
 	PawnNoiseEmitter = CreateDefaultSubobject<UPawnNoiseEmitterComponent>(TEXT("Pawn Noise Emitter"));
+	MeshMontageComponent = CreateDefaultSubobject<UDZMeshMontageComponent>(TEXT("Mesh Montage Component"));
 
 	// configure movement
 	GetCharacterMovement()->RotationRate = FRotator(0.0f, 600.0f, 0.0f);
@@ -55,6 +59,12 @@ void AShooterCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCo
 
 		// Switch weapon
 		EnhancedInputComponent->BindAction(SwitchWeaponAction, ETriggerEvent::Triggered, this, &AShooterCharacter::DoSwitchWeapon);
+
+		// Play montage test
+		if (PlayMontageAction)
+		{
+			EnhancedInputComponent->BindAction(PlayMontageAction, ETriggerEvent::Started, this, &AShooterCharacter::DoPlayMontage);
+		}
 	}
 
 }
@@ -127,6 +137,29 @@ void AShooterCharacter::DoSwitchWeapon()
 
 		// activate the new weapon
 		CurrentWeapon->ActivateWeapon();
+	}
+}
+
+void AShooterCharacter::DoPlayMontage()
+{
+	if (!PlayMontageAbilityClass)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("DoPlayMontage: PlayMontageAbilityClass is not set on %s"), *GetName());
+		return;
+	}
+
+	ADZPlayerState* PS = GetPlayerState<ADZPlayerState>();
+	UAbilitySystemComponent* ASC = PS ? PS->GetAbilitySystemComponent() : nullptr;
+	if (!ASC)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("DoPlayMontage: No ASC found on PlayerState for %s"), *GetName());
+		return;
+	}
+
+	const bool bActivated = ASC->TryActivateAbilityByClass(PlayMontageAbilityClass);
+	if (!bActivated)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("DoPlayMontage: TryActivateAbilityByClass failed for %s — is the ability granted?"), *GetName());
 	}
 }
 
@@ -216,8 +249,14 @@ void AShooterCharacter::OnWeaponActivated(AShooterWeapon* Weapon)
 	OnBulletCountUpdated.Broadcast(Weapon->GetMagazineSize(), Weapon->GetBulletCount());
 
 	// set the character mesh AnimInstances
-	GetFirstPersonMesh()->SetAnimInstanceClass(Weapon->GetFirstPersonAnimInstanceClass());
-	GetMesh()->SetAnimInstanceClass(Weapon->GetThirdPersonAnimInstanceClass());
+	if (Weapon->GetFirstPersonAnimInstanceClass())
+	{
+		GetFirstPersonMesh()->SetAnimInstanceClass(Weapon->GetFirstPersonAnimInstanceClass());
+	}
+	if (Weapon->GetThirdPersonAnimInstanceClass())
+	{
+		GetMesh()->SetAnimInstanceClass(Weapon->GetThirdPersonAnimInstanceClass());
+	}
 }
 
 void AShooterCharacter::OnWeaponDeactivated(AShooterWeapon* Weapon)
@@ -228,6 +267,47 @@ void AShooterCharacter::OnWeaponDeactivated(AShooterWeapon* Weapon)
 void AShooterCharacter::OnSemiWeaponRefire()
 {
 	// unused
+}
+
+void AShooterCharacter::PossessedBy(AController* NewController)
+{
+	Super::PossessedBy(NewController);
+	// on server
+	InitializeAbilitySystem();
+	AddCharacterAbilities();
+}
+
+void AShooterCharacter::OnRep_PlayerState()
+{
+	Super::OnRep_PlayerState();
+	// in client
+	InitializeAbilitySystem();
+}
+
+void AShooterCharacter::InitializeAbilitySystem()
+{
+	//get playerState
+	ADZPlayerState* MyPlayerState = GetPlayerState<ADZPlayerState>();
+	if (MyPlayerState && MyPlayerState->GetAbilitySystemComponent())
+	{
+		MyPlayerState->GetAbilitySystemComponent()->InitAbilityActorInfo(MyPlayerState, this);
+	}
+}
+
+void AShooterCharacter::AddCharacterAbilities()
+{
+	// only on server
+	if (!HasAuthority()) return;
+	ADZPlayerState* PS = GetPlayerState<ADZPlayerState>();
+	UAbilitySystemComponent* ASC = PS ? PS->GetAbilitySystemComponent() : nullptr;
+	if (!ASC) return;
+	for (TSubclassOf<UGameplayAbility> Ability : StartUpAbilities)
+	{
+		if (!Ability) continue;
+		//UE_API FGameplayAbilitySpec(TSubclassOf<UGameplayAbility> InAbilityClass, int32 InLevel = 1, int32 InInputID = INDEX_NONE, UObject* InSourceObject = nullptr);
+		FGameplayAbilitySpec AbilitySpec(Ability, 1);
+		ASC->GiveAbility(AbilitySpec);
+	}
 }
 
 AShooterWeapon* AShooterCharacter::FindWeaponOfType(TSubclassOf<AShooterWeapon> WeaponClass) const

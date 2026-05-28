@@ -7,7 +7,9 @@
 #include "ShooterWeaponHolder.h"
 #include "ShooterCharacter.generated.h"
 
+class UGameplayAbility;
 class AShooterWeapon;
+class UDZMeshMontageComponent;
 class UInputAction;
 class UInputComponent;
 class UPawnNoiseEmitterComponent;
@@ -29,6 +31,9 @@ class DZDEMO_API AShooterCharacter : public ADZDemoCharacter, public IShooterWea
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	UPawnNoiseEmitterComponent* PawnNoiseEmitter;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UDZMeshMontageComponent> MeshMontageComponent;
+
 protected:
 
 	/** Fire weapon input action */
@@ -38,6 +43,9 @@ protected:
 	/** Switch weapon input action */
 	UPROPERTY(EditAnywhere, Category ="Input")
 	UInputAction* SwitchWeaponAction;
+	
+	UPROPERTY(EditAnywhere, Category ="Input")
+	UInputAction* PlayMontageAction;
 
 	/** Name of the first person mesh weapon socket */
 	UPROPERTY(EditAnywhere, Category ="Weapons")
@@ -72,6 +80,14 @@ protected:
 	float RespawnTime = 5.0f;
 
 	FTimerHandle RespawnTimer;
+	
+public:
+	UPROPERTY(EditAnywhere, Category = "GameAbility")
+	TArray<TSubclassOf<UGameplayAbility>> StartUpAbilities;
+
+	/** The ability to activate when DoPlayMontage is called (e.g. GA_TestMontage) */
+	UPROPERTY(EditAnywhere, Category = "GameAbility")
+	TSubclassOf<UGameplayAbility> PlayMontageAbilityClass;
 
 public:
 
@@ -86,6 +102,8 @@ public:
 	/** Constructor */
 	AShooterCharacter();
 
+	UDZMeshMontageComponent* GetMeshMontageComponent() const { return MeshMontageComponent; }
+
 protected:
 
 	/** Gameplay initialization */
@@ -96,6 +114,7 @@ protected:
 
 	/** Set up input action bindings */
 	virtual void SetupPlayerInputComponent(UInputComponent* InputComponent) override;
+	
 
 public:
 
@@ -115,6 +134,9 @@ public:
 	/** Handles switch weapon input */
 	UFUNCTION(BlueprintCallable, Category="Input")
 	void DoSwitchWeapon();
+	
+	UFUNCTION(BlueprintCallable, Category="Input")
+	void DoPlayMontage();
 
 public:
 
@@ -146,6 +168,14 @@ public:
 
 	/** Notifies the owner that the weapon cooldown has expired and it's ready to shoot again */
 	virtual void OnSemiWeaponRefire() override;
+	
+	virtual void PossessedBy(AController* NewController) override;
+	
+	virtual void OnRep_PlayerState() override;
+	
+	void InitializeAbilitySystem();
+	
+	void AddCharacterAbilities();
 
 	//~End IShooterWeaponHolder interface
 
